@@ -282,6 +282,38 @@ function meridian_panels(spec, count, seed)
             for (field,title) in ((density,"Meridian density"),(image,"Projected detections"))]
 end
 
+complex_output(node) = [REFERENCES[p["roots"][1]] + im*REFERENCES[p["roots"][2]] for p in PAYLOAD["graph"]["complex"][node]]
+
+function complex_panel(tap)
+    pair=tap["complex"]
+    if haskey(pair,"gaussian")
+        g=pair["gaussian"]
+        a,b,d=Float64.(parse_math.(g["covariance"]))
+        x,y=Float64.(parse_math.(g["mean"]))
+        angle=atan(2b,a-d)/2
+        hi=max(0,(a+d+hypot(a-d,2b))/2)
+        lo=hi>0 ? max(0,(a*d-b^2)/hi) : 0.
+        scale=lo>hi*1e-14 ? sqrt(-2log(.05)) : 1.95996398454
+        t=range(0,2π,length=97)
+        u=scale*sqrt(hi).*cos.(t)
+        v=scale*sqrt(lo).*sin.(t)
+        return Plots.plot(x .+ u*cos(angle) .- v*sin(angle), y .+ u*sin(angle) .+ v*cos(angle);
+            marker=hi==0 ? :circle : :none,legend=false,aspect_ratio=:equal,xlabel="Real",ylabel="Imaginary",
+            title=tap["name"]*(hi==0 ? " · point mass" : " · 95% Gaussian region"))
+    end
+    roots=pair["roots"]
+    ids=unique(vcat([String.(TERMS[r]["sourceIds"]) for r in roots]...))
+    length(ids)>3 && return Plots.plot(;title=tap["name"]*" · joint law retained")
+    order=length(ids)<=1 ? 512 : length(ids)==2 ? 48 : 16
+    axes=[[quantile(source_distribution(n),(i-.5)/order) for i in 1:order] for n in ids]
+    pairs=[begin
+        v=Dict(zip(ids,point))
+        (numeric_value(roots[1],v),numeric_value(roots[2],v))
+    end for point in vec(collect(Iterators.product(axes...)))]
+    Plots.histogram2d(first.(pairs),last.(pairs);bins=34,weights=fill(1/length(pairs),length(pairs)),
+        aspect_ratio=:equal,xlabel="Real",ylabel="Imaginary",title=tap["name"]*" · joint bin probability")
+end
+
 function plot_visualizations(output=nothing;bins=34,cdf_points=128)
     output!==nothing&&(ENV["GKSwstype"]="100")
     taps=[tap for tap in PAYLOAD["visualizations"] if get(tap,"root",nothing)!==nothing]
@@ -306,6 +338,12 @@ function plot_visualizations(output=nothing;bins=34,cdf_points=128)
     for tap in PAYLOAD["visualizations"]
         spec=get(tap,"meridian",nothing)
         if spec!==nothing; append!(panels,meridian_panels(spec,PAYLOAD["model"]["samples"],PAYLOAD["model"]["seed"])); end
+    end
+    for tap in PAYLOAD["visualizations"]
+        if haskey(tap,"complex")
+            push!(panels, complex_panel(tap))
+            push!(panels, Plots.plot(;framestyle=:none,legend=false,axis=false))
+        end
     end
     isempty(panels)&&return println("No attached visualization nodes")
     rows = length(panels) ÷ 2

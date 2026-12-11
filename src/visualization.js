@@ -299,3 +299,43 @@ export function sampleFinalDistribution(rendered, count = 150, seed = 42) {
     return left.x + clamp01((u - left.p) / (right.p - left.p)) * (right.x - left.x);
   });
 }
+
+// A joint I/Q display evaluates both output maps at the same quadrature node.
+// Affine Gaussian projections instead use the exact final mean and covariance.
+const planeCache = new WeakMap();
+export function complexPlane(channel,terms) {
+  if(planeCache.has(channel))return planeCache.get(channel);
+  const points=[], gaussian=channel.gaussian;
+  let method;
+  if(gaussian) {
+    const [x,y]=gaussian.mean.map(number),[a,b,d]=gaussian.covariance.map(number);
+    const angle=Math.atan2(2*b,a-d)/2;
+    const hi=Math.max(0,(a+d+Math.hypot(a-d,2*b))/2);
+    const lo=hi?Math.max(0,(a*d-b*b)/hi):0;
+    const critical=lo>hi*1e-14?Math.sqrt(-2*Math.log(.05)):1.95996398454;
+    for(let j=0;j<=96;j++){
+      const t=j*Math.PI/48,u=critical*Math.sqrt(hi)*Math.cos(t),v=critical*Math.sqrt(lo)*Math.sin(t);
+      points.push([x+u*Math.cos(angle)-v*Math.sin(angle),y+u*Math.sin(angle)+v*Math.cos(angle)]);
+    }
+    method=hi?'95% Gaussian region':'Point mass';
+  } else {
+    const pair=channel.roots.map(id=>terms.get(id));
+    const inputs=[...new Map(pair.flatMap(t=>[...exactLaw(t).sources])).values()];
+    if(inputs.length>3)return {method:'Joint law retained · project a component to plot',points:[]};
+    const order=inputs.length===1?512:inputs.length===2?48:16;
+    const axes=inputs.map(t=>{
+      const d=sourceDescriptor(t);
+      return Array.from({length:order},(_,i)=>quantile(d,(i+.5)/order));
+    });
+    const values={},functions=new Map();
+    function visit(k){
+      if(k===inputs.length){
+        const cache=new Map();points.push(pair.map(t=>evaluateTerm(t,values,cache,functions)));return;
+      }
+      for(const value of axes[k]){values[inputs[k].sourceId]=value;visit(k+1);}
+    }
+    visit(0);method='Joint bin probability · quadrature';
+  }
+  const result={points,method,gaussian:!!gaussian};
+  planeCache.set(channel,result);return result;
+}

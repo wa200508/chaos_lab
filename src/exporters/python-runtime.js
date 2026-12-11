@@ -282,6 +282,41 @@ def meridian_panels(axes, spec, count, seed):
         ax.set(title=title,xlabel='x (a₀)',ylabel='z (a₀)')
 
 
+def complex_output(node):
+    """Joint symbolic channels. All coordinates refer to the same equation DAG."""
+    return [REFERENCES[r] + sp.I * REFERENCES[i] for r, i in
+            (p['roots'] for p in PAYLOAD['graph']['complex'][node])]
+
+
+def plot_complex(axis, tap):
+    import numpy as np
+    channel = tap['complex']
+    gaussian = channel.get('gaussian')
+    if gaussian:
+        a,b,d = [float(parse_math(v)) for v in gaussian['covariance']]
+        mean = np.array([float(parse_math(v)) for v in gaussian['mean']])
+        eig, basis = np.linalg.eigh([[a,b],[b,d]])
+        eig = np.maximum(eig,0)
+        scale = np.sqrt(-2*np.log(.05)) if eig[0]>eig[1]*1e-14 else 1.95996398454
+        theta = np.linspace(0, 2*np.pi, 97)
+        xy = mean[:,None] + basis @ ((scale*np.sqrt(eig))[:,None]*[np.cos(theta),np.sin(theta)])
+        axis.plot(*xy, color='#6948ab',marker='.' if eig[1]==0 else None)
+        title = '95% Gaussian region' if eig[1] else 'Point mass'
+    else:
+        roots = channel['roots']
+        ids = list(dict.fromkeys(n for root in roots for n in TERMS[root]['sourceIds']))
+        if len(ids)>3:
+            axis.set_title(tap['name']+' · joint law retained; plot a projection')
+            return
+        order = {0:1,1:512,2:48,3:16}[len(ids)]
+        grid = [source_distribution(n).ppf((np.arange(order)+.5)/order) for n in ids]
+        real,imag = map(numeric_function, roots)
+        pairs = [(real(v),imag(v)) for v in (dict(zip(ids,p)) for p in itertools.product(*grid))]
+        axis.hist2d(*zip(*pairs),bins=34,weights=np.full(len(pairs),1/len(pairs)),cmap='Purples')
+        title = 'Joint bin probability · quadrature'
+    axis.set(xlabel='Real',ylabel='Imaginary',title=tap['name']+' · '+title,aspect='equal')
+
+
 def plot_visualizations(output=None,bins=34,cdf_points=128):
     import numpy as np
     import matplotlib.pyplot as plt
@@ -289,7 +324,8 @@ def plot_visualizations(output=None,bins=34,cdf_points=128):
     taps=[tap for tap in PAYLOAD['visualizations'] if tap.get('root')]
     cloud_rates = [rate for tap in taps if (rate := orbital_rate(tap)) is not None]
     fields = [t['meridian'] for t in PAYLOAD['visualizations'] if t.get('meridian')]
-    rows = len(taps) + len(cloud_rates) + len(fields)
+    complex_taps = [t for t in PAYLOAD['visualizations'] if t.get('complex')]
+    rows = len(taps) + len(cloud_rates) + len(fields) + len(complex_taps)
     if not rows: print('No attached visualization nodes.');return
     fig,axes=plt.subplots(rows,2,figsize=(12,3.3*rows),squeeze=False)
     for row,tap in enumerate(taps):
@@ -311,6 +347,10 @@ def plot_visualizations(output=None,bins=34,cdf_points=128):
         plot_orbital(axes[row],rate,PAYLOAD['model'].get('seed',42),PAYLOAD['model'].get('samples',10000))
     for row,spec in enumerate(fields,start=len(taps)+len(cloud_rates)):
         meridian_panels(axes[row],spec,PAYLOAD['model']['samples'],PAYLOAD['model']['seed'])
+    for row,tap in enumerate(complex_taps,start=rows-len(complex_taps)):
+        axes[row,1].remove()
+        axes[row,0].set_subplotspec(axes[row,0].get_gridspec()[row,:])
+        plot_complex(axes[row,0],tap)
     fig.suptitle(PAYLOAD['model']['name']+' · symbolic laws, numerical visualization',fontsize=12);fig.tight_layout()
     if output:fig.savefig(output,dpi=160);plt.close(fig);print('Saved '+str(output))
     else:plt.show()
@@ -328,6 +368,7 @@ def main():
         for node,field in PAYLOAD['graph'].get('quantum',{}).items():print(node,field['equation'],field['derivation'])
         for equation in EQUATIONS:print(equation)
         for tap in PAYLOAD['visualizations']:
+            if tap.get('complex'):print(tap['name'],complex_output(tap['id']))
             if tap.get('root'):print(tap['name'],symbolic_cdf(tap['root']))
     if not args.no_plot:plot_visualizations(args.output,args.bins,args.cdf_points)
 

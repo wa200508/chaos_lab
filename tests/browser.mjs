@@ -144,5 +144,18 @@ try{
  });
  assert.ok(updatedMean>4.39 && updatedMean<4.42);
  assert.deepEqual(errors,[]);
+ await page.locator('[data-action="new"]').first().click();
+ await page.locator('#new-template').selectOption('complex');
+ await page.locator('[data-action="newsubmit"]').click();
+ await page.locator('#plane [data-node="plane"] svg[aria-label*="Gaussian"]').waitFor();
+ await page.locator('#plane [data-node="plane"] .node-title').click();
+ await page.locator('#tap-source').selectOption('joint');
+ await page.locator('#tap-channel').selectOption('2');
+ assert.match(await page.locator('#plane [data-node="plane"]').innerText(),/channel 2/);
+ await page.locator('#plane [data-node="joint"] .node-title').click();
+ await page.locator('[data-param="means"]').fill('2,3;4,5');
+ await page.locator('[data-param="means"]').press('Tab');
+ assert.deepEqual(await page.evaluate(()=>window.chaosLab.getState().sim.complex.joint[1].gaussian.mean),['4','5']);
+ assert.deepEqual(errors,[]);
  await context.close();
 }finally{if(browser)await browser.close();server.kill();}

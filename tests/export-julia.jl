@@ -40,3 +40,14 @@ for (tap, x, expected) in [("rangeTap", 4.0, .048618904), ("rangeTap", 4.3, .325
     law = Base.invokelatest(getfield(altimeter, :numeric_descriptor), alt_outputs[tap]["root"], true)
     @test Base.invokelatest(law.cdf, x) ≈ expected atol=.002
 end
+
+iq = Module(:ComplexFixture)
+Base.include(iq, joinpath(root,"complex_iq.jl"))
+@test length(Base.invokelatest(getfield(iq,:complex_output),"joint")) == 2
+Base.invokelatest(getfield(iq,:plot_visualizations),joinpath(root,"complex-iq-julia.png"))
+@test filesize(joinpath(root,"complex-iq-julia.png")) > 10000
+
+disk = Module(:DiskFixture)
+Base.include(disk, joinpath(root,"complex_disk.jl"))
+Base.invokelatest(getfield(disk,:plot_visualizations),joinpath(root,"disk-julia.png"))
+@test filesize(joinpath(root,"disk-julia.png")) > 10000

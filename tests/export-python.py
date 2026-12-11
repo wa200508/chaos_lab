@@ -58,3 +58,14 @@ for tap, x, expected in [('rangeTap', 4.0, .048618904), ('rangeTap', 4.3, .32593
     term = altimeter.PAYLOAD['graph']['outputs'][tap]['root']
     cdf, _, _ = altimeter.numeric_descriptor(term, plot_grid=True)
     assert abs(cdf(x) - expected) < .002
+
+spec = importlib.util.spec_from_file_location('complex_iq', root / 'complex_iq.py')
+iq = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(iq)
+assert len(iq.complex_output('joint')) == 2
+assert iq.PAYLOAD['graph']['complex']['plane'][0]['gaussian']['covariance'] == ['1/2','1/2','2']
+iq.plot_visualizations(root/'complex-iq.png')
+assert (root/'complex-iq.png').stat().st_size > 10000
+
+subprocess.run([sys.executable,str(root/'complex_disk.py'),'--output',str(root/'complex-disk.png')],check=True,timeout=120)
+assert (root/'complex-disk.png').stat().st_size > 10000

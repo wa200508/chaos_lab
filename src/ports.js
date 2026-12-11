@@ -12,6 +12,8 @@ export function customInputPorts(node){
  return names.map(name=>{validatePortName(name);if(seen.has(name))throw Error('Each input port needs a unique name.');seen.add(name);const old=previous.find(p=>(typeof p==='string'?p:p.name)===name);return {name,label:typeof old==='object'&&old.label?old.label:name,default:typeof old==='object'&&old.default!==undefined?String(old.default):fallback(node,name),description:`Input variable ${name}. Its wire carries a symbolic random variable; the default is used when unconnected.`};});
 }
 export function inputPorts(node){
+ if(node.op==='makeComplex')return [{name:'x',label:'real',description:'Real component I.',default:'0'},{name:'b',label:'imag',description:'Imaginary component Q.',default:'0'}];
+ if(node.type==='complex')return [{name:'x',label:'z',description:'Complex signal or channel vector.',default:'0'}];
  if(node.op==='linearSystem'){
    const rows=matrixRows(node.params.matrix);
    return [...rows.map((_,i)=>({name:'rhs'+(i+1),label:'b'+(i+1),description:'Right-hand side of balance '+(i+1),default:'required'})),

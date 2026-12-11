@@ -45,7 +45,7 @@ export function createLawFactory() {
     if (operation === 'subtract' && x.id === b.id) return constant('0');
     if (operation === 'add' && b.kind === 'constant' && zero(b.value)) return x;
     if (operation === 'multiply' && b.kind === 'constant' && b.value === '1') return x;
-    if (operation === 'multiply' && x.id === b?.id) return apply('power', { x, b: constant('2') });
+    if (operation === 'multiply' && x.kind !== 'constant' && x.id === b?.id) return apply('power', { x, b: constant('2') });
     if (operation === 'custom') {
       const parsed = nerdamer(expression);
       const variables = parsed.variables();
@@ -131,6 +131,7 @@ export function exportSymbolicGraph(analysis) {
   return {
     engine: ENGINE_VERSION,
     ...(Object.keys(analysis.quantum||{}).length?{quantum:analysis.quantum}:{}),
+    ...(Object.keys(analysis.complex||{}).length?{complex:analysis.complex}:{}),
     quantities:analysis.quantities,
     sourceSemantics: 'Distinct source blocks are independent; all uses of one source retain its identity, including feedback iterations.',
     terms: [...analysis.terms.values()].map(term => ({ ...term, ...(term.inputs ? { inputs: refInputs(term.inputs) } : {}) })),

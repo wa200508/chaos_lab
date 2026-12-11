@@ -215,3 +215,44 @@ test('water-level retracker estimates from gate powers and retains probability a
  close(exact.stats.sd, 0);
  for (const reading of sampleFinalDistribution(exact, 32, 42)) close(reading, 4.7);
 });
+
+test('complex Gaussian channels retain both quadratures and their cross-channel covariance',async()=>{
+ const {complexExample}=await import('../src/complex-example.js');
+ const m=complexExample(),a=compileModel(m);
+ assert.deepEqual(a.errors,[]);
+ assert.deepEqual(a.complex.plane[0].gaussian,{mean:['0','0'],covariance:['1/2','1/2','2']});
+ assert.deepEqual(a.laws.marginal.cdf,{kind:'normal',mean:'0',variance:'1/2'});
+ assert.deepEqual(a.quantities.marginal.sources,['joint']);
+ assert.match(toSysML(m),/ComplexSignal/);
+ const joint=m.nodes.find(n=>n.id==='joint');
+ joint.params.covariance='0,0,0,0;0,1,0,1;0,0,0,0;0,1,0,1';
+ const singular=compileModel(m);
+ assert.deepEqual(singular.errors,[]);
+ assert.deepEqual(singular.complex.diff[0].gaussian.covariance,['0','0','0']);
+ for(const bad of ['1,2;2,1','1,1;0,1','0,1;1,1','1,,0','-1,0;0,1']){
+   joint.params.means='0,0';joint.params.covariance=bad;
+   assert.ok(compileModel(m).errors.some(e=>e.startsWith('Correlated pair:')));
+ }
+});
+
+test('complex disk and phasor share phase across projections and preserve power',async()=>{
+ const {complexPlane}=await import('../src/visualization.js');
+ for(const op of ['complexDisk','complexPhasor']){
+   const src=source(op,'z',{radius:2}), power=operation('magnitudeSquared','p');
+   const a=compileModel(graph([src,power],[{from:'z',to:'p',port:'x'}]));
+   assert.deepEqual(a.errors,[]);
+   const plot=complexPlane(a.complex.z[0],a.terms),rs=plot.points.map(([x,y])=>x*x+y*y);
+   assert.ok(Math.max(...rs)<4+1e-10);
+   close(rs.reduce((a,b)=>a+b)/rs.length,op==='complexDisk'?2:4);
+   if(op==='complexPhasor')assert.equal(a.laws.p.term.value,'4');
+ }
+});
+
+test('complex construction, conjugation, division and real projection use complex arithmetic',()=>{
+ const r=source('constant','r',{value:3}),i=source('constant','i',{value:4});
+ const z=operation('makeComplex','z'),c=operation('conjugate','c'),p=operation('multiply','p'),q=operation('divide','q');
+ const model=graph([r,i,z,c,p,q],[['r','z','x'],['i','z','b'],['z','c','x'],['z','p','x'],['c','p','b'],['p','q','x'],['z','q','b']].map(([from,to,port])=>({from,to,port})));
+ const a=compileModel(model);assert.deepEqual(a.errors,[]);
+ assert.deepEqual(a.complex.p[0].gaussian.mean,['25','0']);
+ assert.deepEqual(a.complex.q[0].gaussian.mean,['3','-4']);
+});
